@@ -3,6 +3,7 @@ import sqlite3
 import uuid
 import hashlib
 import json
+import logging
 import math
 import os
 from dataclasses import dataclass
@@ -10,6 +11,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional, Union
 
+
+logger = logging.getLogger(__name__)
 
 # Configuration: Can be overridden via environment variables or config parameter
 DEFAULT_DB_PATH = Path.home() / ".soma_memory" / "soma.db"
@@ -122,7 +125,8 @@ class ExperienceStore:
                 # Warm check
                 ollama.embeddings(model=self.embed_model, prompt="test")
                 self._embedder = ollama
-            except Exception:
+            except Exception as e:
+                logger.debug("Ollama embedder unavailable, disabling semantic search: %s", e)
                 self._embedder = False  # Mark as unavailable, don't retry
         return self._embedder if self._embedder else None
 
@@ -134,7 +138,8 @@ class ExperienceStore:
         try:
             resp = embedder.embeddings(model=self.embed_model, prompt=text[:2000])
             return resp["embedding"]
-        except Exception:
+        except Exception as e:
+            logger.debug("Failed to generate embedding: %s", e)
             return None
 
     def _store_embedding(self, exp_id: str, text: str):
@@ -347,13 +352,13 @@ class ExperienceStore:
                 missing.append(exp)
 
         if not missing:
-            print("[embed] All experiences already indexed.")
+            logger.info("All experiences already indexed.")
             return
 
-        print(f"[embed] Indexing {len(missing)} experience(s)...")
+        logger.info("Indexing %d experience(s)...", len(missing))
         for exp in missing:
             self._store_embedding(exp.id, exp.context)
-        print("[embed] Done.")
+        logger.info("Done.")
 
     def get_stale(self, domain: str, decay_days: int = 7) -> list["Experience"]:
         """Get experiences that are stale (not verified recently)."""
